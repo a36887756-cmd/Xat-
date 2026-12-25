@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Love Letter</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #040406;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+  canvas {
+    width: 100vw;
+    height: 100vh;
+    max-width: 450px;
+    display: block;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+const W = 720, H = 1280;
+canvas.width = W;
+canvas.height = H;
+const TOP_H = Math.floor(H * 0.62);
+const BOT_H = H - TOP_H;
+
+// Tanlangan o'zbekcha matn
+const LETTER_LINES = [
+  "Dunyodagi eng go'zal narsa —",
+  "sening tabassuming va",
+  "beg'ubor qalbing."
+];
+
+const CODE_LINES = [
+  "proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)",
+  "try:",
+  "    with mp.Pool(processes=workers, initializer=init_worker, initargs=(42,)) as pool:",
+  "        for idx, frame_bytes in enumerate(pool.imap(render_frame_bytes, range(FRAMES))):",
+  "            proc.stdin.write(frame_bytes)",
+  "            if (idx + 1) % 45 == 0 or idx + 1 == TOTAL_FRAMES:",
+  "                elapsed = time.time() - t_start",
+  "                fps_eff = (idx + 1) / max(elapsed, 1e-6)",
+  "                print(f'Frame {idx+1:3d}/{TOTAL_FRAMES} ({elapsed:5.1f}s)')",
+  "    proc.stdin.close()",
+  "    stderr_out = proc.stderr.read().decode('utf-8', errors='replace')",
+  "    ret = proc.wait()",
+  "    if ret != 0:",
+  "        raise RuntimeError(f'FFmpeg failed with exit code {ret}:\\n{stderr_out}')",
+  "except Exception:",
+  "    proc.kill()",
+  "    raise",
+  "",
+  "print(f'Finished {out_file} ({time.time() - t_start:.1f}s)')",
+  "",
+  "# some feelings stay.",
+  "# send this to someone who deserves to see it."
+];
+
+// Orqa fondagi mayda gulbarglar + miltillovchi oq yulduzcha-uchqunlar
+const petals = Array.from({length: 24}, () => ({
+  x: Math.random() * W,
+  y: Math.random() * H,
+  vx: (Math.random() - 0.5) * 0.9,
+  vy: 0.4 + Math.random() * 0.9,
+  rot: Math.random() * Math.PI * 2,
+  vrot: (Math.random() - 0.5) * 0.03,
+  scale: 0.6 + Math.random() * 0.7,
+  color: `rgba(${130 + Math.random()*95}, ${12 + Math.random()*22}, ${42 + Math.random()*48}, 0.7)`
+}));
+
+const sparkles = Array.from({length: 35}, () => ({
+  x: Math.random() * W,
+  y: Math.random() * TOP_H,
+  size: 1.0 + Math.random() * 1.4,
+  phase: Math.random() * Math.PI * 2
+}));
+
+// ASCII konvertni oldindan tayyorlash
+const EW = 400, EH = 270;
+const envCanvas = document.createElement('canvas');
+envCanvas.width = EW;
+envCanvas.height = EH;
+const ectx = envCanvas.getContext('2d');
+ectx.fillStyle = '#121210';
+ectx.fillRect(0, 0, EW, EH);
+ectx.font = '11px Courier New';
+const chars = "01#@%&*+=-:. ";
+for (let y = 10; y < EH; y += 11) {
+  for (let x = 6; x < EW - 6; x += 7) {
+    const d1 = x <= EW/2 ? Math.abs(y - (EH*0.58)*(x/(EW/2))) : Math.abs(y - (EH*0.58)*((EW-x)/(EW/2)));
+    const d2 = x <= EW/2 ? Math.abs((EH-y) - (EH*0.48)*(x/(EW/2))) : Math.abs((EH-y) - (EH*0.48)*((EW-x)/(EW/2)));
+    if (d1 < 7 || d2 < 7 || x < 10 || x > EW - 14 || y < 12 || y > EH - 10) {
+      ectx.fillStyle = '#d4cfc0';
+      ectx.fillText("#@%8"[Math.floor(Math.random()*4)], x, y);
+    } else {
+      ectx.fillStyle = '#737064';
+      ectx.fillText(chars[Math.floor(Math.random()*chars.length)], x, y);
+    }
+  }
+}
+
+// =========================================================
+// ATIRGUL + MAKTUBDAN PARCHALANISH NUQTALARI
+// =========================================================
+const rosePoints = [];
+const cx = W / 2;
+const cy = TOP_H * 0.28;
+
+const ex = (W - EW) / 2;
+const ey = TOP_H * 0.34;
+const letterBox = {
+  xMin: ex,
+  xMax: ex + EW,
+  yMin: ey - 90,
+  yMax: ey + EH
+};
+
+function makeSourceFromLetter() {
+  const sx = letterBox.xMin + Math.random() * (letterBox.xMax - letterBox.xMin);
+  const sy = letterBox.yMin + Math.random() * (letterBox.yMax - letterBox.yMin);
+  const scatterX = sx + (Math.random() - 0.5) * 260;
+  const scatterY = sy + (Math.random() - 0.62) * 340;
+  const pBright = 165 + Math.floor(Math.random() * 90);
+  const dustColor = `rgb(${pBright}, ${Math.floor(pBright * 0.68)}, ${Math.floor(pBright * 0.78)})`;
+  return { sx, sy, scatterX, scatterY, dustColor };
+}
+
+// 1. Poyasi va tikanlari
+const stemStartY = cy + 84;
+const stemEndY = TOP_H - 35;
+function getStemX(y) {
+  const p = (y - stemStartY) / (stemEndY - stemStartY);
+  return cx + Math.sin(p * Math.PI * 1.05) * 12;
+}
+
+for (let y = stemStartY; y <= stemEndY; y += 2.4) {
+  const sx = getStemX(y);
+  for (let dx = -5; dx <= 5; dx += 2.0) {
+    const shade = 1 - Math.abs(dx) / 6;
+    const g = Math.floor(35 + 78 * shade);
+    const r = Math.floor(10 + 18 * shade);
+    const src = makeSourceFromLetter();
+    rosePoints.push({
+      tx: sx + dx, ty: y, z: -5,
+      ...src,
+      rCol: r, gCol: g, bCol: 16,
+      type: 'stem', size: 1.8
+    });
+  }
+}
+
+// Tikanlar
+[0.16, 0.35, 0.56, 0.76].forEach((p, idx) => {
+  const ty = stemStartY + p * (stemEndY - stemStartY);
+  const tx = getStemX(ty);
+  const dir = idx % 2 === 0 ? -1 : 1;
+  for (let k = 0; k < 9; k++) {
+    const u = k / 9;
+    const src = makeSourceFromLetter();
+    rosePoints.push({
+      tx: tx + dir * (4 + u * 10), ty: ty - u * 5, z: -2,
+      ...src,
+      rCol: 32, gCol: 72 + Math.floor(u*35), bCol: 20,
+      type: 'stem', size: 1.7
+    });
+  }
+});
+
+// 2. Uch yaproqli shoxlangan barglar
+function addLeaflet(bx, by, angle, length, width) {
+  for (let u = 0; u <= 1; u += 0.036) {
+    const serration = 1 + 0.08 * Math.sin(u * Math.PI * 9);
+    const wAtU = Math.sin(Math.pow(u, 0.68) * Math.PI) * width * serration;
+    for (let v = -1; v <= 1; v += 0.16) {
+      const lx = u * length;
+      const ly = v * wAtU;
+      const rx = bx + lx * Math.cos(angle) - ly * Math.sin(angle);
+      const ry = by + lx * Math.sin(angle) + ly * Math.cos(angle);
+      const isVein = Math.abs(v) < 0.16 || Math.abs(Math.abs(v) - 0.95) < 0.1;
+      const g = isVein ? 105 : Math.floor(36 + (1 - Math.abs(v)) * 55);
+      const r = isVein ? 28 : 12;
+      const src = makeSourceFromLetter();
+      rosePoints.push({
+        tx: rx, ty: ry, z: 2,
+        ...src,
+        rCol: r, gCol: g, bCol: 18,
+        type: 'leaf', size: 1.7
+      });
+    }
+  }
+}
+
+function addCompoundBranch(prog, side, baseAngle) {
+  const sy = stemStartY + prog * (stemEndY - stemStartY);
+  const sx = getStemX(sy);
+  const branchLen = 52;
+  for (let u = 0; u <= 1; u += 0.05) {
+    const src = makeSourceFromLetter();
+    rosePoints.push({
+      tx: sx + side * u * branchLen * Math.cos(baseAngle),
+      ty: sy + u * branchLen * Math.sin(baseAngle), z: 1,
+      ...src,
+      rCol: 22, gCol: 85, bCol: 20,
+      type: 'leaf', size: 1.8
+    });
+  }
+  const tipX = sx + side * branchLen * Math.cos(baseAngle);
+  const tipY = sy + branchLen * Math.sin(baseAngle);
+  const midX = sx + side * (branchLen * 0.58) * Math.cos(baseAngle);
+  const midY = sy + (branchLen * 0.58) * Math.sin(baseAngle);
+
+  if (side === -1) {
+    addLeaflet(tipX, tipY, Math.PI + baseAngle * 0.6, 70, 24);
+    addLeaflet(midX, midY, Math.PI - 0.95, 52, 19);
+    addLeaflet(midX, midY, Math.PI + 0.75, 48, 18);
+  } else {
+    addLeaflet(tipX, tipY, -baseAngle * 0.6, 72, 24);
+    addLeaflet(midX, midY, -0.75, 50, 19);
+    addLeaflet(midX, midY, 0.85, 48, 18);
+  }
+}
+
+addCompoundBranch(0.20, -1, -0.32);
+addCompoundBranch(0.40,  1, -0.20);
+
+// Gul ostidagi yashil kosachabarglar
+[-0.85, -0.35, 0.35, 0.85].forEach(ang => {
+  for (let u = 0; u <= 1; u += 0.045) {
+    const w = (1 - u) * 7;
+    for (let v = -1; v <= 1; v += 0.4) {
+      const lx = Math.sin(ang) * (24 + u * 54) + v * w;
+      const ly = cy + 78 + u * 24 - Math.sin(u * Math.PI) * 7;
+      const src = makeSourceFromLetter();
+      rosePoints.push({
+        tx: cx + lx, ty: ly, z: 18,
+        ...src,
+        rCol: 20, gCol: 68 + Math.floor(u*45), bCol: 18,
+        type: 'leaf', size: 1.8
+      });
+    }
+  }
+});
+
+// 3. 3D Atirgul
+const petalDefinitions = [
+  { layer: 0, angle: 0.3,  rBase: 18, rTop: 42,  hBot: 16, hTop: -76, width: 1.45, curl: 8,  flare: 0 },
+  { layer: 0, angle: 1.85, rBase: 18, rTop: 44,  hBot: 16, hTop: -78, width: 1.45, curl: 9,  flare: 0 },
+  { layer: 0, angle: 3.4,  rBase: 20, rTop: 46,  hBot: 18, hTop: -75, width: 1.45, curl: 9,  flare: 0 },
+  { layer: 0, angle: 4.95, rBase: 20, rTop: 44,  hBot: 18, hTop: -74, width: 1.45, curl: 8,  flare: 0 },
+
+  { layer: 1, angle: 0.7,  rBase: 28, rTop: 72,  hBot: 36, hTop: -66, width: 1.32, curl: 16, flare: 4 },
+  { layer: 1, angle: 1.95, rBase: 28, rTop: 76,  hBot: 36, hTop: -65, width: 1.32, curl: 18, flare: 5 },
+  { layer: 1, angle: 3.2,  rBase: 30, rTop: 78,  hBot: 38, hTop: -64, width: 1.32, curl: 18, flare: 5 },
+  { layer: 1, angle: 4.45, rBase: 30, rTop: 76,  hBot: 38, hTop: -66, width: 1.32, curl: 17, flare: 4 },
+  { layer: 1, angle: 5.7,  rBase: 28, rTop: 74,  hBot: 36, hTop: -67, width: 1.32, curl: 16, flare: 4 },
+
+  { layer: 2, angle: 0.15, rBase: 32, rTop: 106, hBot: 64, hTop: -50, width: 1.24, curl: 26, flare: 8 },
+  { layer: 2, angle: 1.4,  rBase: 34, rTop: 112, hBot: 66, hTop: -46, width: 1.24, curl: 28, flare: 10 },
+  { layer: 2, angle: 2.65, rBase: 34, rTop: 114, hBot: 66, hTop: -45, width: 1.24, curl: 28, flare: 10 },
+  { layer: 2, angle: 3.9,  rBase: 34, rTop: 110, hBot: 66, hTop: -47, width: 1.24, curl: 27, flare: 9 },
+  { layer: 2, angle: 5.15, rBase: 32, rTop: 106, hBot: 64, hTop: -50, width: 1.24, curl: 26, flare: 8 },
+
+  { layer: 3, angle: 0.0,  rBase: 26, rTop: 128, hBot: 82, hTop: -28, width: 1.15, curl: 36, flare: 14 },
+  { layer: 3, angle: 1.15, rBase: 28, rTop: 122, hBot: 84, hTop: -22, width: 1.18, curl: 34, flare: 12 },
+  { layer: 3, angle: 2.05, rBase: 28, rTop: 122, hBot: 84, hTop: -22, width: 1.18, curl: 34, flare: 12 },
+  { layer: 3, angle: 3.14, rBase: 26, rTop: 128, hBot: 82, hTop: -28, width: 1.15, curl: 36, flare: 14 },
+  { layer: 3, angle: 4.71, rBase: 26, rTop: 118, hBot: 82, hTop: -34, width: 1.20, curl: 30, flare: 10 }
+];
+
+const tilt = 0.20;
+
+petalDefinitions.forEach(p => {
+  const uSteps = 28;
+  const vSteps = 34;
+  for (let ui = 0; ui <= uSteps; ui++) {
+    const u = ui / uSteps;
+    for (let vi = 0; vi <= vSteps; vi++) {
+      const v = (vi / vSteps) * 2 - 1;
+
+      const widthEnvelope = Math.sin(Math.pow(u, 0.52) * Math.PI * 0.85);
+      const theta = p.angle + v * p.width * (0.32 + 0.68 * widthEnvelope);
+
+      const cupCurve = Math.sin(u * Math.PI * 0.56);
+      const lipCurl = Math.pow(Math.max(0, u - 0.68) / 0.32, 1.8) * p.curl * (1 - 0.3 * v * v);
+      const wingFlare = Math.pow(u, 2.5) * p.flare * (1 - 0.4 * v * v);
+      const R = p.rBase + (p.rTop - p.rBase) * cupCurve + lipCurl * 0.55 + wingFlare;
+
+      const edgeArch = (1 - Math.pow(v, 2)) * 13 * u;
+      const lipDrop = Math.pow(Math.max(0, u - 0.65) / 0.35, 1.85) * (p.curl * 0.95);
+      const y3d = p.hBot + (p.hTop - p.hBot) * Math.pow(u, 0.76) - edgeArch + lipDrop;
+
+      const x3d = R * Math.cos(theta);
+      const z3d = R * Math.sin(theta);
+
+      const screenX = cx + x3d;
+      const screenY = cy + y3d * Math.cos(tilt) + z3d * Math.sin(tilt);
+      const depthZ = z3d * Math.cos(tilt) - y3d * Math.sin(tilt);
+
+      const isTopRim = Math.pow(u, 4.0);
+      const isSideRim = Math.pow(Math.abs(v), 3.4) * 0.6;
+      const frontLight = Math.max(0, (depthZ + 140) / 280);
+      const layerShadow = 0.45 + 0.55 * (p.layer / 3);
+
+      const brightness = Math.max(
+        0.08,
+        Math.min(1.0, (0.10 + 0.62 * isTopRim + 0.28 * isSideRim + 0.26 * frontLight) * layerShadow)
+      );
+
+      const red = Math.min(255, Math.floor(45 + 210 * brightness));
+      const green = Math.min(255, Math.floor(2 + 34 * Math.pow(brightness, 2.5)));
+      const blue = Math.min(255, Math.floor(14 + 78 * Math.pow(brightness, 1.7)));
+
+      const src = makeSourceFromLetter();
+      rosePoints.push({
+        tx: screenX,
+        ty: screenY,
+        z: depthZ + p.layer * 2.5,
+        ...src,
+        rCol: red, gCol: green, bCol: blue,
+        type: 'flower',
+        size: 1.75 + 0.55 * isTopRim
+      });
+    }
+  }
+});
+
+rosePoints.sort((a, b) => a.z - b.z);
+
+function drawHeartHalf(hx, hy, scale, side) {
+  ctx.save();
+  ctx.beginPath();
+  if (side === 'left') {
+    ctx.rect(hx - 40 * scale, hy - 40 * scale, 40 * scale, 80 * scale);
+  } else {
+    ctx.rect(hx, hy - 40 * scale, 40 * scale, 80 * scale);
+  }
+  ctx.clip();
+
+  ctx.beginPath();
+  for (let deg = 0; deg <= 360; deg += 4) {
+    const rad = deg * Math.PI / 180;
+    const x = 16 * Math.pow(Math.sin(rad), 3);
+    const y = -(13 * Math.cos(rad) - 5 * Math.cos(2*rad) - 2 * Math.cos(3*rad) - Math.cos(4*rad));
+    if (deg === 0) ctx.moveTo(hx + x * scale, hy + y * scale);
+    else ctx.lineTo(hx + x * scale, hy + y * scale);
+  }
+  ctx.closePath();
+
+  const grad = ctx.createRadialGradient(hx - 6*scale, hy - 6*scale, 2, hx, hy, 22*scale);
+  grad.addColorStop(0, '#ff6b7a');
+  grad.addColorStop(0.4, '#c4162c');
+  grad.addColorStop(1, '#5e0611');
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawLetterAndEnvelope(easeUp, typeProg, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const cardW = EW - 36, cardH = 220;
+  const cardX = (W - cardW) / 2;
+  const cardY = ey + 30 - easeUp * 120;
+
+  ctx.fillStyle = '#ebe8dc';
+  ctx.fillRect(cardX, cardY, cardW, cardH);
+  ctx.strokeStyle = '#b4afa0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+  const fullStr = LETTER_LINES.join('\n');
+  const visChars = Math.floor(fullStr.length * typeProg);
+  const linesNow = fullStr.slice(0, visChars).split('\n');
+
+  ctx.fillStyle = '#2d2a26';
+  ctx.font = '18px Courier New';
+  ctx.textAlign = 'center';
+  linesNow.forEach((line, idx) => {
+    let txt = line;
+    if (idx === linesNow.length - 1 && Math.floor(performance.now() / 160) % 2 === 0 && typeProg < 1) txt += '|';
+    ctx.fillText(txt, W / 2, cardY + 52 + idx * 42);
+  });
+  ctx.textAlign = 'left';
+
+  const coverH = EH * 0.58;
+  ctx.drawImage(envCanvas, 0, EH - coverH, EW, coverH, ex, ey + EH - coverH, EW, coverH);
+  ctx.restore();
+}
+
+let startTime = null;
+const DURATION = 15.5;
+
+function animate(ts) {
+  if (!startTime) startTime = ts;
+  const elapsed = (ts - startTime) / 1000;
+  const t = Math.min(elapsed, DURATION);
+
+  ctx.fillStyle = '#040406';
+  ctx.fillRect(0, 0, W, H);
+
+  sparkles.forEach(s => {
+    const alpha = 0.2 + 0.6 * (0.5 + 0.5 * Math.sin(t * 3 + s.phase));
+    ctx.fillStyle = `rgba(220, 220, 235, ${alpha})`;
+    ctx.fillRect(s.x, s.y, s.size, s.size);
+  });
+
+  petals.forEach(p => {
+    p.x = (p.x + p.vx + Math.sin(t * 1.8 + p.y * 0.01) * 0.4 + W) % W;
+    p.y = (p.y + p.vy) % H;
+    p.rot += p.vrot;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.scale(p.scale, p.scale);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.bezierCurveTo(6, -4, 6, 4, 0, 7);
+    ctx.bezierCurveTo(-6, 4, -6, -4, 0, -6);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // 1-BOSQICH (0 - 4.0s)
+  if (t < 4.0) {
+    ctx.drawImage(envCanvas, ex, ey);
+    const hx = W / 2, hy = ey + EH * 0.56;
+    if (t < 2.5) {
+      const pulse = 1.95 + 0.18 * Math.sin(t * 8);
+      drawHeartHalf(hx, hy, pulse, 'left');
+      drawHeartHalf(hx, hy, pulse, 'right');
+    } else {
+      const split = Math.min(1, (t - 2.5) / 1.3);
+      const off = split * 42;
+      drawHeartHalf(hx - off, hy, 1.95, 'left');
+      drawHeartHalf(hx + off, hy, 1.95, 'right');
+    }
+  }
+  // 2-BOSQICH (4.0 - 7.6s)
+  else if (t < 7.6) {
+    const prog = Math.min(1, (t - 4.0) / 1.0);
+    const ease = 1 - Math.pow(1 - prog, 3);
+    const typeProg = Math.max(0, Math.min(1, (t - 4.6) / 2.2));
+    drawLetterAndEnvelope(ease, typeProg, 1.0);
+  }
+  // 3-BOSQICH (7.6 - 15.5s)
+  else {
+    const dt = t - 7.6;
+
+    if (dt < 0.65) {
+      const fadeOut = 1 - (dt / 0.65);
+      drawLetterAndEnvelope(1.0, 1.0, fadeOut);
+    }
+
+    const burst = Math.min(1, dt / 1.15);
+    const easeBurst = 1 - Math.pow(1 - burst, 2.2);
+
+    const gather = Math.max(0, Math.min(1, (dt - 0.85) / 2.5));
+    const easeGather = gather * gather * (3 - 2 * gather);
+
+    const bloom = Math.max(0, Math.min(1, (dt - 2.4) / 3.4));
+    const easeBloom = 1 - Math.pow(1 - bloom, 2.4);
+
+    rosePoints.forEach(pt => {
+      const bx = pt.sx + (pt.scatterX - pt.sx) * easeBurst;
+      const by = pt.sy + (pt.scatterY - pt.sy) * easeBurst;
+
+      let targetX = pt.tx;
+      let targetY = pt.ty;
+      if (pt.type === 'flower') {
+        const openScale = 0.50 + 0.50 * easeBloom;
+        targetX = cx + (pt.tx - cx) * openScale;
+        targetY = (cy + 45) + (pt.ty - (cy + 45)) * (0.78 + 0.22 * easeBloom);
+      }
+
+      let curX = bx + (targetX - bx) * easeGather;
+      let curY = by + (targetY - by) * easeGather;
+
+      if (gather > 0.8) {
+        const swayAmt = ((gather - 0.8) / 0.2) * 2.8;
+        const heightFactor = Math.max(0, (stemEndY - curY) / (stemEndY - 60));
+        curX += Math.sin(t * 2.2 + curY * 0.015) * swayAmt * heightFactor;
+      }
+
+      if (easeGather < 0.25) {
+        ctx.fillStyle = pt.dustColor;
+      } else {
+        const cMix = Math.min(1, (easeGather - 0.25) / 0.55);
+        const rNow = Math.floor(235 + (pt.rCol - 235) * cMix);
+        const gNow = Math.floor(165 + (pt.gCol - 165) * cMix);
+        const bNow = Math.floor(185 + (pt.bCol - 185) * cMix);
+        ctx.fillStyle = `rgb(${rNow}, ${gNow}, ${bNow})`;
+      }
+
+      const sz = pt.size + (1 - easeGather) * 0.6;
+      ctx.fillRect(curX - sz * 0.5, curY - sz * 0.5, sz, sz);
+    });
+  }
+
+  ctx.fillStyle = '#060608';
+  ctx.fillRect(0, TOP_H, W, BOT_H);
+  ctx.font = '14px Courier New';
+  const scrollOffset = (t / DURATION) * 290;
+
+  for (let i = 0; i < CODE_LINES.length * 2; i++) {
+    const line = CODE_LINES[i % CODE_LINES.length];
+    const yPos = TOP_H + 35 + i * 22 - scrollOffset;
+    if (yPos > TOP_H + 10 && yPos < H - 15) {
+      ctx.fillStyle = '#454550';
+      ctx.fillText(String(2210 + i), 25, yPos);
+      ctx.fillStyle = line.trim().startsWith('#') ? '#879187' : '#b0b5c0';
+      ctx.fillText(line, 75, yPos);
+    }
+  }
+
+  const fadeGrad = ctx.createLinearGradient(0, TOP_H, 0, TOP_H + 35);
+  fadeGrad.addColorStop(0, '#040406');
+  fadeGrad.addColorStop(1, 'rgba(4,4,6,0)');
+  ctx.fillStyle = fadeGrad;
+  ctx.fillRect(0, TOP_H, W, 35);
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
